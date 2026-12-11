@@ -1,0 +1,10 @@
+<Bindings>
+	<Binding name="CLICK WPSCombatAssistBurst:LeftButton" header="WPSCOMBATASSIST" category="ADDONS"/>
+	<Binding name="CLICK WPSCombatAssistSurvival:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK WPSCombatAssistFocus1:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK WPSCombatAssistFocus2:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK WPSCombatAssistFocus3:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK WPSCombatAssistFocus4:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK WPSCombatAssistFocus5:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK WPSCombatAssistFocus6:LeftButton" category="ADDONS"/>
+</Bindings>

@@ -1,0 +1,15 @@
+## Interface: 120105, 120107
+## Title: WPS Settings
+## Title-zhTW: WPS 設定
+## Title-zhCN: WPS 设置
+## Notes: Settings panel and minimap button for WPS Party Frames and WPS Dungeon Tips.
+## Notes-zhTW: WPS 隊伍框、地城速記與戰鬥助手的設定面板與小地圖按鈕。
+## Notes-zhCN: WPS 队伍框、地城速记与战斗助手的设置面板和小地图按钮。
+## Author: Rick / Claude
+## Version: 0.2.1
+## OptionalDeps: WPSParty, WPSDungeonTips, WPSCombatAssist, WPSDruidAssist
+## SavedVariables: WPSSettingsDB
+
+Widgets.lua
+Panel.lua
+Minimap.lua

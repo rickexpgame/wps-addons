@@ -1,0 +1,14 @@
+## Interface: 120105, 120107
+## Title: WPS Party Frames
+## Title-zhTW: WPS 隊伍框
+## Title-zhCN: WPS 队伍框
+## Notes: One clean party panel: click-casting, your HoTs and dispellable debuffs only, click a debuff to dispel.
+## Notes-zhTW: 一個簡潔的隊伍框：點擊施法，只顯示你的增益和你能驅散的減益，點減益圖示即驅散。
+## Notes-zhCN: 一个简洁的队伍框：点击施法，只显示你的增益和你能驱散的减益，点减益图标即驱散。
+## Author: Rick / Claude
+## Version: 0.5.0
+## SavedVariables: WPSPartyDB
+
+Core.lua
+Frames.lua
+ItemLevel.lua

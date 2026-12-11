@@ -1,0 +1,15 @@
+## Interface: 120105, 120107
+## Title: WPS Combat Assist
+## Title-zhTW: WPS 戰鬥助手
+## Title-zhCN: WPS 战斗助手
+## Notes: Balance druid: next-spell icon and Astral Power bar. All classes: burst / defensive cues, focus heal + dispel buttons for healers, missing-DoT marks on nameplates, and a click-to-purge row for enraged / magic-buffed enemies.
+## Notes-zhTW: 平衡德：下一步該按哪個技能的大圖示和星能條。全職業：大招／保命時機提示；治療專精的專注目標加血與驅散；每隻怪姓名板上缺哪個持續傷害；狂暴／有魔法增益的怪各亮一格，點一下就驅散。
+## Notes-zhCN: 平衡德：下一步该按哪个技能的大图标和星能条。全职业：大招／保命时机提示；治疗专精的专注目标加血与驱散；每只怪姓名板上缺哪个持续伤害；狂暴／有魔法增益的怪各亮一格，点一下就驱散。
+## Author: Rick / Claude
+## Version: 1.7.0
+## SavedVariables: WPSCombatAssistDB
+
+Data.lua
+Core.lua
+Balance.lua
+BalanceLog.lua
