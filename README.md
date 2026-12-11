@@ -48,19 +48,10 @@
 
 ### 2. 下载并复制三个文件夹
 
-这是**私有仓库**。先确认：仓库主人已经把你的 GitHub 账号加为协作者，并且你已在 https://github.com/notifications 或邮件里接受邀请。
-然后在这台电脑上用你自己的账号登录 GitHub 命令行（装 gh：Mac `brew install gh`，Windows `winget install GitHub.cli`）：
-
-```bash
-gh auth login
-```
-
-登录后照下面的命令下载并复制。
-
 **Mac（终端）：**
 
 ```bash
-cd /tmp && rm -rf wps-addons && gh repo clone rickexpgame/wps-addons -- --depth 1
+cd /tmp && rm -rf wps-addons && git clone --depth 1 https://github.com/rickexpgame/wps-addons.git
 ADDONS="/Applications/World of Warcraft/_retail_/Interface/AddOns"
 mkdir -p "$ADDONS"
 for a in WPSParty WPSCombatAssist WPSSettings; do rm -rf "$ADDONS/$a"; cp -R "/tmp/wps-addons/$a" "$ADDONS/"; done
@@ -72,7 +63,7 @@ ls "$ADDONS" | grep WPS
 ```powershell
 cd $env:TEMP
 if (Test-Path wps-addons) { Remove-Item -Recurse -Force wps-addons }
-gh repo clone rickexpgame/wps-addons -- --depth 1
+git clone --depth 1 https://github.com/rickexpgame/wps-addons.git
 $addons = "C:\Program Files (x86)\World of Warcraft\_retail_\Interface\AddOns"   # 按实际路径改
 New-Item -ItemType Directory -Force -Path $addons | Out-Null
 foreach ($a in "WPSParty","WPSCombatAssist","WPSSettings") {
@@ -82,7 +73,7 @@ foreach ($a in "WPSParty","WPSCombatAssist","WPSSettings") {
 Get-ChildItem $addons -Filter "WPS*"
 ```
 
-不想装 gh：登录 GitHub 网页后打开仓库页面，点「Code → Download ZIP」，解压后把 `WPSParty`、`WPSCombatAssist`、`WPSSettings` 三个文件夹复制进 `AddOns`。
+没有 git：在 GitHub 页面点「Code → Download ZIP」，解压后把 `WPSParty`、`WPSCombatAssist`、`WPSSettings` 三个文件夹复制进 `AddOns`。
 Windows 的 `Program Files` 目录可能要用管理员权限的 PowerShell。
 
 ### 3. 检查目录结构
