@@ -55,7 +55,7 @@
 gh auth login
 ```
 
-登录后用 `gh repo clone` 下载（下面命令里的 `git clone` 也可以换成 `gh repo clone rickexpgame/wps-addons`）。
+登录后照下面的命令下载并复制。
 
 **Mac（终端）：**
 
