@@ -37,7 +37,7 @@ local MULTI, SPREAD = 2, 3                     -- 2 只起算多目标；3 只�
 -- 目标快死了：单只、不是首领、血量低于这个比例时，伊露恩之怒、化身先留着给下一波
 -- （12-02～12-04 约 800 只小怪：掉到 30% 以下后一半 2.4 秒内死；伊露恩之怒的光束跟着目标，单只死了光束就停）
 B.HOLD_HP = 0.30
-B.RULES = "1.6.1"                              -- 规则版本：记进战斗记录，核对工具按它选同一版规则（旧版在 tools/balance_rules/）
+B.RULES = "1.7.1"                              -- 规则版本：记进战斗记录，核对工具按它选同一版规则（旧版在 tools/balance_rules/）
 local ENEMY_SCAN = 0.25
 local ICON, BAR_H = 64, 7
 local HIDE_FORMS = { [1] = true, [3] = true, [5] = true }   -- 猎豹、旅行、熊形态时不出图标
@@ -46,9 +46,9 @@ local DUMMY = {                                -- 銀月城鷹翼廣場不报战
 }
 -- 每一步的颜色（与流程图网页同一套）和图标下的一句话
 local KIND = {
-    dotnew   = { 0.42, 0.64, 0.94, "还没上" },
-    dotmaybe = { 0.42, 0.64, 0.94, "可能已有 · 照放" },
-    dot      = { 0.42, 0.64, 0.94, "快掉了" },
+    dotnew   = { 0.42, 0.64, 0.94, "缺了再补" },
+    dotmaybe = { 0.42, 0.64, 0.94, "可能已挂 · 先看" },
+    dot      = { 0.42, 0.64, 0.94, "预计快到期" },
     dotpre   = { 0.42, 0.64, 0.94, "化身前补" },
     fury     = { 0.24, 0.76, 0.73, "好了就按" },
     inc      = { 0.88, 0.66, 0.29, "星能 85+" },
@@ -194,7 +194,7 @@ end
 ------------------------------------------------------------------------
 -- 记：每只怪身上的月火術／日炎術（怪身上的减益战斗中保密，按自己对它施放的时间推算）
 -- 认怪：GUID 读得到用 GUID。副本、大秘境里怪的 GUID 一律保密（12-04 諸王之眠 16 场 95% 以上读不到），这时按姓名板认：
--- 目标是场上哪块姓名板，就用那块的编号（怪死了或走远，姓名板收回，记录跟着清）。姓名板也对不上才按换目标次数——换过就当没上
+-- 目标是场上哪块姓名板，就用那块的编号（怪死了或走远，姓名板收回，记录跟着清）。当前选中另外保留同一份计时，直到真正切换目标
 ------------------------------------------------------------------------
 local function SamePlate(unit, plate)
     local same = U.Plain(U.SafeCall(UnitIsUnit, unit, plate))
@@ -206,8 +206,34 @@ local function SamePlate(unit, plate)
     return ok and eq == true
 end
 
+local function LinkDots(alias, key)
+    local current, matched = T.dots[alias], T.dots[key]
+    if current ~= matched then
+        if current and matched then
+            for id, d in pairs(matched) do
+                if not current[id] or current[id].exp < d.exp then current[id] = d end
+            end
+        end
+        T.dots[key], T.dots[alias] = current or matched, current or matched
+    end
+end
+
+-- 进战前按 GUID 记的溅射，进战后仍可凭原姓名板找回。编号收回即断开。
+local plateKeys = {}
+local function PlateKey(unit, guid)
+    local key = guid or "plate:" .. unit
+    local old = plateKeys[unit]
+    if old ~= key then
+        if old and (not guid or old:sub(1, 6) == "plate:") then LinkDots(old, key) end
+        plateKeys[unit] = key
+    end
+    return key
+end
+
 -- 目标的身份和姓名板用同一套（认得出目标是哪块姓名板就跟那块走），数「别的怪」时才对得上
 local function DotKey()
+    -- 同一次选中始终持有这张表。姓名板回收只断开编号，重新认出后接回；
+    -- 切到原先吃到溅射的目标时也要保留那份计时。
     if T.tgPlate == nil then
         T.tgPlate = false
         for plate in pairs(plates) do
@@ -218,9 +244,12 @@ local function DotKey()
         end
     end
     local plate = T.tgPlate or nil
-    local key = plate and (GUIDOf(plate) or ("plate:" .. plate)) or GUIDOf("target")
+    local key = plate and PlateKey(plate, GUIDOf(plate)) or GUIDOf("target")
     T.src.guid = not key and "serial" or (key:sub(1, 6) == "plate:" and "plate" or "read")
-    return key or T.targetSerial
+    local serial = T.targetSerial
+    key = key or serial
+    LinkDots(serial, key)
+    return key
 end
 
 local function DotRemain(id, key, now)
@@ -242,13 +271,37 @@ local function PutDot(key, id, now)
     e[id] = { exp = now + math.min(dur * 1.3, dur + left) }   -- 剩 30% 以内补不浪费：新时长 = 剩余 + 一整段，最多 1.3 倍
 end
 
+-- 能核实来源、到期时间时用自己的实际减益校准；保密、空值、同队德鲁伊的效果都不算证据。
+local DOT_AURA = { [8921] = 164812, [93402] = 164815 }
+local function SyncTargetDots(key, now)
+    local get = C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
+    local secret = C_Secrets and C_Secrets.ShouldSpellAuraBeSecret
+    if not get or not secret or B.pretend or now < (T.dotCheckAt or 0) then return end
+    T.dotCheckAt = now + 0.5
+    for id, aura in pairs(DOT_AURA) do
+        if U.Plain(U.SafeCall(secret, aura)) == false then
+            local a = U.Plain(U.SafeCall(get, "target", aura))
+            if type(a) == "table" and U.Plain(a.sourceUnit) == "player" then
+                local exp = Num(a.expirationTime)
+                if exp and exp > now then
+                    local e = T.dots[key] or {}
+                    T.dots[key], T.dots[T.targetSerial] = e, e
+                    if not e[id] or e[id].exp ~= exp then e[id] = { exp = exp } end
+                end
+            end
+        end
+    end
+end
+
 local function ApplyDot(id, now)
     local key = DotKey()
     PutDot(key, id, now)
+    T.dots[T.targetSerial] = T.dots[key]
+    T.dotCheckAt = now + 0.5  -- 等本次施法的光环更新，别立刻读回旧时长
     if id == SP.sunfire then
         -- 日炎術打目标周围 8 码：上次数到的怪都当挂上了（插件不知道怪和怪的距离；成群的怪一般都在 8 码内）
         for _, g in ipairs(T.near) do
-            if g ~= key then PutDot(g, id, now) end
+            if T.dots[g] ~= T.dots[key] then PutDot(g, id, now) end
         end
     elseif #T.near >= 2 then
         -- 月火術每发顺带挂一只：优先挂目标 15 码内没挂（或快掉了）的（12-04 假人 41 发、諸王之眠 73 发：新挂上的 31 只里 30 只是没挂的）。
@@ -280,6 +333,10 @@ B.IsDummy = IsDummy
 local function CountEnemies(now)
     if now - T.enemiesAt < ENEMY_SCAN then return T.enemies end
     T.enemiesAt = now
+    -- 姓名板已出现、目标映射可能晚一拍。短暂重试，避免找不到时整场反复遍历。
+    if T.tgPlate == false and (T.plateRetries or 0) < 2 then
+        T.tgPlate, T.plateRetries = nil, (T.plateRetries or 0) + 1
+    end
     local near, here, n, miss, byPlate = T.near, {}, 0, 0, false
     for i = #near, 1, -1 do near[i] = nil end
     local hasTarget = Yes(UnitExists, "target")
@@ -290,7 +347,7 @@ local function CountEnemies(now)
         local g = GUIDOf(unit)
         if Yes(UnitCanAttack, "player", unit) and not No(C_Spell and C_Spell.IsSpellInRange, SP.starsurge, unit)
             and (Yes(UnitAffectingCombat, unit) or (pack and g and NpcID(g) == pack)) then
-            local key = g or ("plate:" .. unit)
+            local key = PlateKey(unit, g)
             n, byPlate = n + 1, byPlate or g == nil
             near[n], here[key] = key, true
             if key ~= tk and Lacks(key, now) then miss = miss + 1 end
@@ -400,6 +457,7 @@ local function Build(now, combat)
     C.low = nil                                    -- 只有单只、非首领时才用得上
     if C.hasTarget and not C.boss and C.enemies < MULTI then C.low = TargetLow() end
     local key = C.hasTarget and DotKey()
+    if key then SyncTargetDots(key, now) end
     for _, id in ipairs(DOTS) do
         C.dotKnown[id] = Known(id)
         C.dot[id] = key and DotRemain(id, key, now) or nil
@@ -431,8 +489,7 @@ local function SpendSpell(b, c)
 end
 
 local function Next(b, c)
-    -- 补：月火術／日炎術没有或快掉了。顺带的月火術可能就在这只身上（分不清是候选里哪只）也照放——
-    --     已经有的话，这发顺带的会落到另一只没挂的上
+    -- 没有计时不等于没挂，顺带月火術的候选另作提示。
     if c.dotNeed then
         if not c.dotNew then return c.dotNeed, "dot" end
         return c.dotNeed, (c.dotNeed == SP.moonfire and c.mfMaybe) and "dotmaybe" or "dotnew"
@@ -644,6 +701,20 @@ local function BuildPanel()
     end
     for b = 1, NB do p.layers[b], p.layersHold[b] = NewLayer(p, p.groups[1]), NewLayer(p, p.groups[2]) end
 
+    -- 战斗中 Lua 可能读不到减益。让原生容器直接在提示图标上画自己已挂的 DoT 与倒计时。
+    p.dotOverlays = {}
+    if WDA.playerClass == "DRUID" and not InCombatLockdown() then
+        for id, aura in pairs(DOT_AURA) do
+            local slot = CreateFrame("Frame", nil, p)
+            slot:SetSize(ICON, ICON)
+            slot:SetPoint("TOP", p, "TOP", 0, -4)
+            slot.unit, slot.size, slot.info = "target", ICON, { aura = aura }
+            U.EnsureBleedContainer(slot)
+            U.SetAlphaCached(slot, 0)
+            p.dotOverlays[id] = slot
+        end
+    end
+
     -- 星能条：只是显示，数值可能是保密值（StatusBar 收得下）
     local bar = CreateFrame("StatusBar", nil, p)
     bar:SetSize(ICON, BAR_H)
@@ -754,6 +825,10 @@ local function Paint()
         showing = "curve"                             -- 血量曲线用不了的话照平常提示
     end
     B.showing = showing
+    -- dotNeed 的优先级高于星能和血量分档。Tab、距离、化身准备等提示不能被遮挡。
+    for id, slot in pairs(p.dotOverlays) do
+        U.SetAlphaCached(slot, showing ~= "hide" and not C.far and C.dotNeed == id and 1 or 0)
+    end
     if showing ~= "curve" then
         U.SetAlphaCached(G[1], showing == "normal" and 1 or 0)
         U.SetAlphaCached(G[2], showing == "hold" and 1 or 0)
@@ -771,6 +846,7 @@ end
 -- 解锁移动、测试显示时的样子
 local function PaintDemo()
     local p = B.panel
+    for _, slot in pairs(p.dotOverlays) do U.SetAlphaCached(slot, 0) end
     U.SetAlphaCached(p.groups[1], 1)
     U.SetAlphaCached(p.groups[2], 0)
     PaintLayer(p.layers[1], SP.starsurge, "spend")
@@ -949,10 +1025,15 @@ function B:OnCast(id)
     elseif id == SP.starsurge or id == SP.starfall then
         if C.inWindow or now < T.eclEnd or now < T.incEnd then T.emp = T.emp + 1 end
         if id == SP.starfall and Known(KINDLING) then
+            -- 同一目标可由选中序号、姓名板、GUID 同时指向，每次只延长一次。
+            local extended = {}
             for _, e in pairs(T.dots) do
                 for _, d in pairs(e) do
-                    local left = d.exp - now
-                    if left > 0 then d.exp = now + math.min(left + KINDLING_ADD, KINDLING_CAP) end
+                    if not extended[d] then
+                        extended[d] = true
+                        local left = d.exp - now
+                        if left > 0 then d.exp = now + math.min(left + KINDLING_ADD, KINDLING_CAP) end
+                    end
                 end
             end
         end
@@ -989,17 +1070,29 @@ function B:OnCastStop(guid, event)
 end
 
 function B:OnTarget()
+    T.dots[T.targetSerial], T.dotCheckAt = nil, nil
     T.targetSerial = T.targetSerial + 1
-    T.tgPlate, T.enemiesAt = nil, -100
+    T.tgPlate, T.enemiesAt, T.plateRetries = nil, -100, 0
+    if self:Active() and TargetLive() then
+        DotKey()
+        for _, slot in pairs(self.panel.dotOverlays) do
+            if slot.container then pcall(slot.container.UpdateAllAuras, slot.container) end
+        end
+    end
 end
 
 -- 姓名板出现或收回：这个编号换了一只怪（或没了），按编号记的月火術、日炎術作废
 function B:OnPlate(unit, added)
     if type(unit) ~= "string" then return end
     plates[unit] = added and true or nil
-    T.dots["plate:" .. unit] = nil
-    for _, w in ipairs(T.twin) do w.cands["plate:" .. unit] = nil end
-    T.tgPlate, T.enemiesAt = nil, -100
+    plateKeys[unit] = nil
+    local key = "plate:" .. unit
+    T.dots[key] = nil
+    for i = #T.near, 1, -1 do
+        if T.near[i] == key then table.remove(T.near, i) end
+    end
+    for _, w in ipairs(T.twin) do w.cands[key] = nil end
+    T.tgPlate, T.enemiesAt, T.plateRetries = nil, -100, 0
 end
 
 -- 脱战：清掉过期的 DoT 记录

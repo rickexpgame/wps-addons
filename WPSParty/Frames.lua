@@ -1145,6 +1145,7 @@ function ns:SetTestMode(on)
     self:Layout()
     self:UpdateAll()
     self:DemoDispelCooldown(self.testMode)
+    self:UpdateCompanion()
     return true
 end
 
@@ -1163,6 +1164,141 @@ function ns:RebuildUnitMap()
         if not byUnit[b.unit] then byUnit[b.unit] = b end
     end
 end
+-- 地下堡：优先使用原队友按钮。客户端偶尔撤掉伙伴的队友位；其他单位
+-- 可能随时换人，只用来显示血量，不能临时把治疗、驱散按钮绑到它们上面。
+local function isDelve()
+    if C_DelvesUI and C_DelvesUI.HasActiveDelve then
+        local ok, active = pcall(C_DelvesUI.HasActiveDelve)
+        if ok and not isSecret(active) and active then return true end
+    end
+    if not GetInstanceInfo then return false end
+    local ok, _, _, difficulty = pcall(GetInstanceInfo)
+    return ok and not isSecret(difficulty) and difficulty == 208
+end
+
+local function valeera(unit)
+    if not plainBool(UnitExists, unit) then return false end
+    local ok, guid = pcall(UnitGUID, unit)
+    if ok and not isSecret(guid) and type(guid) == "string" then
+        -- 幻日廣場还有同名的 249057，日志确认伙伴为 248567。
+        return guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-248567%-") ~= nil
+    end
+    local player = plainBool(UnitIsPlayer, unit)
+    if player then return false end
+    if player == nil then return nil end
+    local friendly, friend = pcall(UnitIsFriend, "player", unit)
+    if not friendly or isSecret(friend) then return nil end
+    if not friend then return false end
+    local named, name = pcall(UnitName, unit)
+    if not named or isSecret(name) then return nil end
+    return name == "瓦麗拉‧桑古納爾" or name == "瓦莉拉·萨古纳尔" or name == "Valeera Sanguinar"
+end
+
+local function createCompanionBar()
+    local bar = CreateFrame("StatusBar", "WPSPartyCompanion", root)
+    bar:SetSize(S.width, S.height)
+    bar:SetStatusBarTexture(WHITE)
+    bar:SetStatusBarColor(0.46, 0.39, 0.17)
+    bar:EnableMouse(false)
+    local bg = bar:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(unpack(C.missing))
+    local label = bar:CreateFontString(nil, "OVERLAY")
+    setFont(label, S.name, "OUTLINE")
+    label:SetPoint("LEFT", 8, 0)
+    label:SetText("瓦丽拉")
+    local hint = bar:CreateFontString(nil, "OVERLAY")
+    setFont(hint, S.status, "OUTLINE")
+    hint:SetPoint("RIGHT", -8, 0)
+    hint:SetText("伙伴 · 仅血量")
+    bar:Hide()
+    return bar
+end
+
+local candidates = { "pet", "target", "targettarget", "boss1target",
+    "party1target", "party2target", "party3target", "party4target", "mouseover" }
+
+function ns:UpdateCompanion()
+    local bar = self.companion
+    if not bar then return end
+    if not self.inDelve or self.testMode then
+        bar:Hide()
+        return
+    end
+    local unit, last = nil, 1
+    for i, token in ipairs(self.order or self.UNITS) do
+        local b = byUnit[token]
+        if b:IsShown() and plainBool(UnitExists, token) then last = i end
+        if token ~= "player" then
+            local match = valeera(token)
+            if match or (match == nil and token == self.companionParty) then
+                self.companionParty = token
+                if not b:IsShown() and not InCombatLockdown() and RegisterUnitWatch and not b.rearmed then
+                    b.rearmed = true
+                    if UnregisterUnitWatch then UnregisterUnitWatch(b) end
+                    RegisterUnitWatch(b)
+                    self:UpdateButton(b)
+                end
+                if b:IsShown() then
+                    b.rearmed = nil
+                    self.companionSource = token
+                    bar:Hide()
+                    return
+                end
+                if match then unit = token end
+            else
+                if token == self.companionParty then self.companionParty = nil end
+                b.rearmed = nil
+            end
+        end
+    end
+    -- 专注目标由玩家设置。进战后若身份暂时保密，保留已确认的关联直到专注变更。
+    if not unit then
+        local focus = valeera("focus")
+        if focus ~= nil then self.companionFocus = focus end
+        if self.companionFocus then unit = "focus" end
+    end
+    if not unit and self.companionPlate then
+        if valeera(self.companionPlate) == false then self.companionPlate = nil end
+        unit = self.companionPlate
+    end
+    if not unit then
+        for _, token in ipairs(candidates) do
+            if valeera(token) then unit = token; break end
+        end
+    end
+    self.companionSource = nil
+    if not unit then bar:Hide(); return end
+    local okMax, maximum = pcall(UnitHealthMax, unit)
+    local okHP, value = pcall(UnitHealth, unit)
+    if not okMax or not okHP or (not isSecret(maximum) and (not maximum or maximum <= 0))
+        or (not isSecret(value) and value == nil) then bar:Hide(); return end
+    if bar.row ~= last then
+        bar:ClearAllPoints()
+        bar:SetPoint("TOPLEFT", root, "TOPLEFT", 0, -last * (S.height + S.gap))
+        bar.row = last
+    end
+    bar:SetMinMaxValues(0, maximum)
+    bar:SetValue(value)
+    bar:Show()
+    self.companionSource = unit
+end
+
+function ns:CheckDelve(reset)
+    local active = isDelve()
+    if reset or active ~= self.inDelve then
+        self.inDelve, self.companionPlate, self.companionParty, self.companionSource = active, nil, nil, nil
+        self.companionFocus = nil
+        if active then
+            for i = 1, 40 do
+                local unit = "nameplate" .. i
+                if valeera(unit) then self.companionPlate = unit; break end
+            end
+        end
+    end
+    self:UpdateCompanion()
+end
+
 local events = CreateFrame("Frame")
 ns.events = events
 
@@ -1191,6 +1327,7 @@ function handlers.ADDON_LOADED(name)
         WPSPartyDB.v = ns.DB_VERSION
     end
     ns:CreateFrames()
+    ns.companion = createCompanionBar()
     ns:RebuildUnitMap()
     ns:ApplyPosition()
     ns:SetLocked(ns.db.locked)
@@ -1199,10 +1336,33 @@ end
 function handlers.PLAYER_ENTERING_WORLD()
     refreshAllOutOfCombat()
     ns:ApplyFriendlyPlates()
+    ns:CheckDelve(true)
 end
 -- 进出副本一般都有读图（会触发上面的事件）；少数无缝进出的地方靠这个补
-function handlers.ZONE_CHANGED_NEW_AREA() ns:ApplyFriendlyPlates() end
-handlers.GROUP_ROSTER_UPDATE = refreshAllOutOfCombat
+function handlers.ZONE_CHANGED_NEW_AREA()
+    ns:ApplyFriendlyPlates()
+    ns:CheckDelve(true)
+end
+function handlers.ACTIVE_DELVE_DATA_UPDATE() ns:CheckDelve() end
+function handlers.PLAYER_FOCUS_CHANGED()
+    ns.companionFocus = nil
+    if ns.inDelve then ns:UpdateCompanion() end
+end
+function handlers.GROUP_ROSTER_UPDATE()
+    refreshAllOutOfCombat()
+    if ns.inDelve then ns:UpdateCompanion() end
+end
+function handlers.NAME_PLATE_UNIT_ADDED(unit)
+    if not ns.inDelve or isSecret(unit) or type(unit) ~= "string" then return end
+    if unit == ns.companionPlate then ns.companionPlate = nil end
+    if valeera(unit) then ns.companionPlate = unit end
+end
+function handlers.NAME_PLATE_UNIT_REMOVED(unit)
+    if ns.inDelve and not isSecret(unit) and unit == ns.companionPlate then
+        ns.companionPlate = nil
+        ns:UpdateCompanion()
+    end
+end
 handlers.PLAYER_ROLES_ASSIGNED = refreshAllOutOfCombat
 
 function handlers.PLAYER_REGEN_ENABLED()
@@ -1212,6 +1372,7 @@ function handlers.PLAYER_REGEN_ENABLED()
         ns.pendingAuras = false
         refreshAllOutOfCombat()
     end
+    if ns.inDelve then ns:UpdateCompanion() end
 end
 
 -- 换显示器、改窗口大小或改游戏 UI 缩放：按新屏幕重新摆放
@@ -1263,6 +1424,7 @@ end
 -- 距离事件不一定每次都来，补一个半秒的轻量刷新。
 -- 用计时器而不是每帧 OnUpdate：每秒只进插件 2 次，而不是每帧一次。
 function ns:RangeTick()
+    if self.inDelve then self:UpdateCompanion() end
     for _, b in ipairs(self.buttons) do
         if b:IsShown() then self:UpdateRange(b) end
     end
@@ -1337,6 +1499,10 @@ SlashCmdList.WPSPARTY = function(msg)
             ns.lastAuraError and ("出错 " .. ns.lastAuraError) or "正常",
             ns.lastCooldownError and ("出错 " .. ns.lastCooldownError) or "正常"))
         ns.say(ns:FriendlyPlatesHint())
+        if ns.inDelve then
+            ns.say("地下堡伙伴 " .. (ns.companionSource or "未识别到可读取的单位")
+                .. (ns.companion:IsShown() and "（仅血量）" or ""))
+        end
         if ns.ilvl then ns.say(ns.ilvl:Hint()) end
         -- 驱散技能冷却：用来核实点图标是否真的施放了（战斗中读不到就不报）
         local list = {}

@@ -288,8 +288,9 @@ local function buildDruid(parent, y)
     soothe:SetPoint("TOPLEFT", PAD, y)
     y = y - 30
     local d0 = D()
-    if d0.SetNext and d0.playerClass == "DRUID" then
-        local nextChk = track(W.Check(parent, "平衡：屏幕中间显示下一步该按哪个技能（含星能条）",
+    if d0.SetNext and (d0.playerClass == "DRUID" or d0.playerClass == "PRIEST") then
+        local nextChk = track(W.Check(parent, d0.playerClass == "PRIEST" and "暗影：屏幕中间显示下一步该按哪个技能（含瘋狂值条）"
+            or "平衡：屏幕中间显示下一步该按哪个技能（含星能条）",
             function() return D():IsNext() end,
             function(v) D():SetNext(v) end))
         nextChk:SetPoint("TOPLEFT", PAD, y)
@@ -299,7 +300,7 @@ local function buildDruid(parent, y)
     hint:SetPoint("TOPLEFT", PAD, y)
     hint:SetWidth(INNER)
     if hint.SetSpacing then hint:SetSpacing(2) end
-    hint:SetText("大招／保命按钮默认贴在驱散一排上方，平衡德的下一步提示在屏幕中间偏下。解锁后面板会先关掉，按住蓝色标题条拖动（专注目标加血按钮也一起解锁；下一步提示可在标题条上滚动滚轮调大小），拖好点标题条右边的「完成」；复位回到默认位置。")
+    hint:SetText("大招／保命按钮默认贴在驱散一排上方，平衡德、暗牧的下一步提示在屏幕中间偏下。解锁后面板会先关掉，按住蓝色标题条拖动（专注目标加血按钮也一起解锁；下一步提示可在标题条上滚动滚轮调大小），拖好点标题条右边的「完成」；复位回到默认位置。")
     return y - 62
 end
 

@@ -648,10 +648,29 @@ end
 
 -- combat：本次刷新开始时读一次的「是否战斗中」（1.0.2：大招、保命两处以前各读一次）；不给就现读
 local burstWasLit = false
--- 平衡模块（Balance.lua）的方法：模块不在或没有这个方法时什么都不做
+-- 「下一步」模块（Balance.lua 平衡德、Shadow.lua 暗牧）的方法：模块不在或没有这个方法时什么都不做。
+-- 1.8.0：建框体、换专精、姓名板、换目标、刷新这些每个模块都要收到；其余的只交给当前专精对上的那个
+local NEXT_MODS = { "balance", "shadow" }
+local NEXT_ALL = { Setup = true, OnSpec = true, OnPlate = true, OnTarget = true, OnCombatEnd = true,
+    Update = true, SetMoving = true, ResetPosition = true, StatusLines = true }
+local function NextModule()
+    for _, k in ipairs(NEXT_MODS) do
+        local m = WDA[k]
+        if m and m.Active and m:Active() then return m end
+    end
+    return nil
+end
+WDA.NextModule = NextModule
 local function Bal(method, ...)
-    local b = WDA.balance
-    if b and b[method] then return b[method](b, ...) end
+    if NEXT_ALL[method] then
+        for _, k in ipairs(NEXT_MODS) do
+            local m = WDA[k]
+            if m and m[method] then m[method](m, ...) end
+        end
+        return nil
+    end
+    local m = NextModule()
+    if m and m[method] then return m[method](m, ...) end
     return nil
 end
 
@@ -1271,6 +1290,12 @@ local function EnsureBleedContainer(slot)
         -- 姓名板上的图标太小，秒数字会比图标还大：只留转圈
         if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(not big) end
         pcall(button.SetDurationCooldown, button, cd)
+        if unit == "target" then
+            local active = cd:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            active:SetPoint("TOP", button, "TOP", 0, -3)
+            active:SetText("已挂")
+            active:SetTextColor(0.45, 1, 0.6)
+        end
     end
 
     local options = {
@@ -2073,6 +2098,7 @@ local U = {
     Say = Say, state = state,
 }
 WDA.U = U
+U.EnsureBleedContainer = EnsureBleedContainer
 
 local function Setup()
     WPSCombatAssistDB = WPSCombatAssistDB or {}
@@ -2168,7 +2194,7 @@ driver:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         if spellID and spellID == state.sideID then state.lastSurvival = GetTime() end
         Bal("OnCast", arg3)      -- 平衡：记下月蝕、化身、DoT 的施放时间，马上换下一步（保密时只记一笔）
         Queue("si")              -- 保命的 6 秒锁定；平衡德的日蝕／月蝕图标
-        if WDA.balance and WDA.balance:Active() then Queue("burst") end   -- 化身按钮的门槛跟着变
+        if NextModule() then Queue("burst") end   -- 化身／虛無形態按钮的门槛跟着变
     elseif event == "UNIT_SPELLCAST_START" then
         Bal("OnCastStart", arg2, arg3)  -- 平衡：读星火術时按读完后的星能提示下一步
         return
@@ -2258,7 +2284,7 @@ local function SetMoving(on)
     ApplyBleedVisibility()
     Tick()
     Say(on and "已解锁：按住蓝色标题条「拖动这里」拖到想要的位置，拖好点标题条右边的「完成」。"
-        .. (WDA.balance and WDA.balance:PanelOn() and "下一步提示可以在标题条上滚动鼠标滚轮调大小。" or "")
+        .. (NextModule() and NextModule():PanelOn() and "下一步提示可以在标题条上滚动鼠标滚轮调大小。" or "")
         or "已锁定位置。")
 end
 
@@ -2290,14 +2316,16 @@ function WDA:ResetPosition()
     Bal("ResetPosition")
     return true
 end
--- 平衡的下一步提示开关（设置面板用）；返回 false 表示本职业没有
+-- 下一步提示开关（设置面板用）；返回 false 表示本职业没有
 function WDA:SetNext(on)
-    if not self.balance or not db then return false end
-    self.balance:SetEnabled(on)
+    if not db or not (self.balance or self.shadow) then return false end
+    for _, k in ipairs(NEXT_MODS) do
+        if self[k] then self[k]:SetEnabled(on) end
+    end
     return true
 end
 function WDA:IsNext() return db ~= nil and db.next ~= false end
-function WDA:HasNext() return self.balance ~= nil and self.balance:Active() end
+function WDA:HasNext() return NextModule() ~= nil end
 function WDA:SetPurge(on)
     if InCombatLockdown() then return false end
     db.purge = on and true or false
@@ -2422,11 +2450,11 @@ SlashCmdList.WPSCOMBATASSIST = function(msg)
         db.sound = (rest ~= "off")
         Status()
     elseif cmd == "next" then
-        if not WDA.balance then Say("没有加载平衡模块（Balance.lua）。") return end
+        if not (WDA.balance or WDA.shadow) then Say("没有加载下一步提示模块（Balance.lua／Shadow.lua）。") return end
         local on
         if rest == "on" then on = true elseif rest == "off" then on = false else on = db.next == false end
         WDA:SetNext(on)
-        Say(on and "平衡德下一步提示：开（平衡专精战斗中显示；/wpsca move 解锁拖动）。" or "平衡德下一步提示：关。")
+        Say(on and "下一步提示：开（平衡德、暗牧战斗中显示；/wpsca move 解锁拖动）。" or "下一步提示：关。")
     elseif cmd == "pretend" then   -- 调试：战斗中假装星能、增益、充能、怪的编号都读不到，走备用推算（重载后自动关）
         if not WDA.balance then Say("没有加载平衡模块（Balance.lua）。") return end
         WDA.balance.pretend = rest == "on"
@@ -2440,7 +2468,7 @@ SlashCmdList.WPSCOMBATASSIST = function(msg)
         Say(WDA.balance:SetLog(rest))
     else
         Status()
-        Say("命令：test 测试显示｜move 移动｜reset 重置位置｜si 50｜focuslow 50｜cd boss/elite/always｜sound on/off｜focusbuffs on/off｜dim 30｜bleed on/off 缺持续伤害｜purge on/off 驱散一排｜next on/off 平衡下一步提示｜log on/off/clear 平衡战斗记录")
+        Say("命令：test 测试显示｜move 移动｜reset 重置位置｜si 50｜focuslow 50｜cd boss/elite/always｜sound on/off｜focusbuffs on/off｜dim 30｜bleed on/off 缺持续伤害｜purge on/off 驱散一排｜next on/off 平衡／暗影下一步提示｜log on/off/clear 平衡战斗记录")
         Say("按键：Esc → 选项 → 按键绑定 → 插件 → WPS 战斗助手")
     end
 end
